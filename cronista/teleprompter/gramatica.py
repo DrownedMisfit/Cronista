@@ -1,4 +1,4 @@
-"""Análisis gramatical para «Líneas por frases»: dónde haría una pausa una persona al leer en voz alta.
+"""Análisis gramatical para «Pausas naturales»: dónde haría una pausa una persona al leer en voz alta.
 
 Usa spaCy con su modelo pequeño de español (es_core_news_sm, local, sin internet). Para cada hueco entre dos palabras
 calcula un coste de hacer ahí una pausa: 0 entre oraciones, más dentro de una oración, y None donde nadie se pararía
@@ -34,8 +34,8 @@ _VERB_CONJ_COST = 0.0               # «y terminas odiándolos»: otra oración
 _OTHER_CONJ_COST = 3.5              # «escenarios y combates»: una sola enumeración
 _LONG_CONJ_COST = 1.5               # «y con una manera de hablar»: el segundo elemento ya es largo
 _INSIDE_COST = 4.0                  # dentro de un grupo: último recurso si no cabe en la línea
-_SUBJECT_VERB_COST = 2.5            # sujeto largo | verbo (con uno corto, nadie se para: «y Hank | termina»)
-_LONG_SUBJECT = 4                   # palabras a partir de las que un sujeto admite pausa
+_SUBJECT_VERB_COST = 1.2            # sujeto largo | verbo (con uno corto, nadie se para: «y Hank | termina»)
+_LONG_SUBJECT = 2                   # palabras a partir de las que un sujeto admite pausa
 _COMPLEMENT_EXTRA = 2.0             # complemento justo después de la palabra que lo pide
 _COMPLEMENTS = {"obl", "obj", "iobj", "ccomp", "xcomp"}
 _NEVER_LINE_END = {"ADP", "DET", "CCONJ", "SCONJ", "AUX"}   # preposiciones, artículos, conjunciones, «es», «ha»…
@@ -107,6 +107,13 @@ def _gap_cost(izq, der) -> float | None:
         return None
     if der.dep_ in _RIGHT_TIGHT or (der.head.i == izq.i and der.dep_ in ("amod", "nummod")):
         return None
+    if (der.dep_ in ("cop", "aux", "aux:pass", "expl:pv", "expl:pass", "expl:impers")
+            or (der.pos_ == "PRON" and der.dep_ in ("obj", "iobj"))) and der.head.i > der.i:
+        # «muchas plantas | son más resistentes», «otra de sus vecinas | se presentó»: con «ser», un auxiliar o
+        # un «se», «le»… delante, el verbo de verdad viene después
+        sujeto = _subject_ending_at(izq, der.head)
+        if sujeto is not None and sujeto.right_edge.i - sujeto.left_edge.i + 1 >= _LONG_SUBJECT:
+            return _SUBJECT_VERB_COST
     if der.left_edge.i != der.i:                  # el grupo de la derecha ya empezó antes: el hueco está dentro de él
         sujeto = _subject_ending_at(izq, der)
         if sujeto is None:
@@ -116,19 +123,22 @@ def _gap_cost(izq, der) -> float | None:
     while grupo.head.i != grupo.i and grupo.head.left_edge.i == der.i:
         grupo = grupo.head
     if grupo.dep_ == "conj":
-        if grupo.pos_ in ("VERB", "AUX"):
+        # otra oración: un verbo, o algo con su propio sujeto o «ser» («y el resto es secundario»)
+        if grupo.pos_ in ("VERB", "AUX") or any(h.dep_ in ("nsubj", "cop") for h in grupo.children):
             return _VERB_CONJ_COST
         return _LONG_CONJ_COST if grupo.right_edge.i - der.i + 1 >= 3 else _OTHER_CONJ_COST
     coste = _COST_BY_DEP.get(grupo.dep_, _DEFAULT_COST)
     if grupo.head.i == izq.i and grupo.dep_ in _COMPLEMENTS:      # «carga | con el duelo»: el verbo pide lo que sigue
-        coste += _COMPLEMENT_EXTRA
+        # …salvo una oración que empieza por «que»: ahí sí se para («alguien avisó | que la tienda cierra pronto»)
+        if not (grupo.dep_ == "ccomp" and der.lower_ == "que"):
+            coste += _COMPLEMENT_EXTRA
     return coste
 
 
 def _subject_ending_at(izq, verbo):
     """El sujeto de ese verbo si la palabra de la izquierda lo cierra; si no, None."""
     for h in [izq, *izq.ancestors]:
-        if h.dep_ == "nsubj" and h.head.i == verbo.i and h.right_edge.i == izq.i:
+        if h.dep_ in ("nsubj", "csubj") and h.head.i == verbo.i and h.right_edge.i == izq.i:
             return h
     return None
 

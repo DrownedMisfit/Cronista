@@ -23,7 +23,8 @@ LO BÁSICO
    - Arriba se ve cuánto llevas, cuánto dura el texto a tu velocidad y cuánto falta.
    - «Junto a la cámara» (o K): una franja siempre encima, arriba de la pantalla, bajo tu webcam.
      Arrastra la barra para moverla y la esquina para cambiar su tamaño. Esc o K: volver.
-   - F o «Líneas por frases»: corta las líneas por frases, para leer en voz alta con pausas naturales.
+   - F o «Pausas naturales»: prepara el guion para leerlo en voz alta: corta donde se respira, deja
+     más espacio tras el punto que tras la coma y más aún al cambiar de tema.
    - L: cambiar el tipo de letra mientras lees (hay varias para probar).
    - A: abre o cierra el panel de ajustes (letra, lectura, Smart y pantalla).
    - R: toma mala. Vuelve al principio de la frase y sigues tras una cuenta atrás corta.
@@ -43,5 +44,5 @@ MODO SMART (seguir la voz)
    y, al pausar, las ves en «⚠ para revisar». Nunca te para. Se puede apagar.
 
 Las letras incluidas tienen licencias libres: ver la carpeta fonts (LICENCIAS.md).
-«Líneas por frases» usa spaCy (licencia MIT) y su modelo de español es_core_news_sm (GNU GPL 3.0).
+«Pausas naturales» usa spaCy (licencia MIT) y su modelo de español es_core_news_sm (GNU GPL 3.0).
 Licencia del programa: LICENSE.txt (GPL v3).

@@ -19,8 +19,8 @@ from cronista.teleprompter import gramatica
 from cronista.teleprompter.fonts import DEFAULT_FAMILY
 from cronista.teleprompter.text import (ANGLE_MAX, ANGLE_MIN, FONT_MAX, FONT_MIN, GUIDE_CENTER_FRACTION,
                                         GUIDE_FRACTION, MARGIN_MAX, MARGIN_MIN, SPACING_MAX, SPACING_MIN, SPEED_MAX,
-                                        SPEED_MIN, VIEW_DISTANCE, PHRASE_MAX_CHARS, clamp, phrase_breaks,
-                                        speed_to_px_per_s)
+                                        SPEED_MIN, VIEW_DISTANCE, PHRASE_MAX_CHARS, LINE_SEPARATOR, clamp,
+                                        phrase_breaks, speed_to_px_per_s)
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +35,20 @@ EMPTY_COLOR = "#8b93a3"
 LINE_FACTOR = 1.3              # alto de línea = interlineado natural de la fuente × 1,3
 LINE_SPACING_PCT = 130         # el mismo 130 % aplicado al documento
 PARAGRAPH_GAP = 0.1            # espacio entre párrafos, como fracción del tamaño de letra
+# Con «líneas por frases», cada pausa tiene su hueco (en alturas de línea). El texto sube a velocidad constante, así
+# que un hueco mayor es también más tiempo: la coma da un respiro, el punto una parada y el cambio de sección más.
+PAUSA_RESPIRO = 0.0            # corte sin puntuación (la frase sigue): sin hueco; la línea siguiente va sangrada
+PAUSA_COMA = 0.20
+PAUSA_MEDIA = 0.55             # dos puntos, punto y coma, raya (bien distinto de la coma)
+PAUSA_FRASE = 0.95             # fin de oración (punto, interrogación, exclamación, puntos suspensivos)
+PAUSA_SECCION = 2.2            # dos o más líneas en blanco en el guion: cambio de tema
+SANGRIA_SIGUE = 1.8            # sangría de la línea que continúa la frase anterior (en anchos de la letra «m»)
+PUNTUACION_COLOR = "#8fb2ff"   # comas, puntos… un poco más visibles (con «líneas por frases»)
+_FIN_FRASE = ".?!…"
+_SIGUE_SIEMPRE = {"de", "del", "que", "la", "el", "los", "las", "un", "una", "a", "al", "en", "por", "para", "con",
+                  "sin", "y", "e", "o", "u", "ni", "su", "sus", "lo", "se", "donde", "cuando", "como"}
+_FIN_MEDIA = ":;—–"
+_CIERRES = ")»”’\"'"
 TICK_MS = 16                   # cadencia inicial del temporizador; luego la fija la fluidez (set_fps)
 FPS_MIN = 30
 FPS_MAX = 240
@@ -173,10 +187,40 @@ class _PrompterLogic:
         return self._text
 
     def _display_text(self) -> str:
+        """El texto tal como se enseña. Con «líneas por frases»: los saltos de línea que parten una frase (texto pegado
+        de otro programa) se unen, se corta por frases midiendo cada trozo con la letra y el ancho reales, y cada corte
+        es un salto de párrafo (misma longitud: banderas y Smart intactos) para poder darle a cada pausa su hueco."""
         if not self._phrase_breaks:
             return self._text
         costes = self._grammar_costs if self._grammar_text == self._text else None
-        return phrase_breaks(self._text, self._phrase_cap, costes)
+        fuente = self._unir_saltos_duros(self._text)
+        metrica = QFontMetricsF(self._font)
+        ancho = self._text_width * 0.97
+        sangria = 0.0 if self._centered else self._sangria_px()
+        texto = phrase_breaks(fuente, self._phrase_cap, costes,
+                              lambda trozo, sangrada=False: metrica.horizontalAdvance(trozo) <= ancho - (
+                                  sangria if sangrada else 0.0))
+        return texto.replace(LINE_SEPARATOR, "\n")
+
+    def _unir_saltos_duros(self, texto: str) -> str:
+        """Un salto de línea suelto en mitad de una frase (la línea no acaba en puntuación y la siguiente empieza en
+        minúscula) se lee como un espacio. Se apunta dónde, para no tomarlo luego por un fin de párrafo."""
+        self._uniones = set()
+        letras = list(texto)
+        lineas = texto.split("\n")
+        pos = 0
+        for i in range(len(lineas) - 1):
+            pos += len(lineas[i])
+            actual, siguiente = lineas[i].rstrip(), lineas[i + 1].lstrip()
+            if (actual and siguiente and actual.rstrip(_CIERRES)[-1:] not in _FIN_FRASE + _FIN_MEDIA + ","
+                    and siguiente[0].islower()):
+                letras[pos] = " "
+                self._uniones.add(pos)
+            pos += 1
+        return "".join(letras)
+
+    def _sangria_px(self) -> float:
+        return QFontMetricsF(self._font).horizontalAdvance("m") * SANGRIA_SIGUE
 
     def _request_grammar(self) -> None:
         """Pide el análisis gramatical (en otro hilo) del texto actual; mientras llega se usan las reglas."""
@@ -772,9 +816,10 @@ class _PrompterLogic:
         self._text_width = max(MIN_TEXT_WIDTH, self.width() * (1 - 2 * self._margin_pct / 100.0))
         self._doc.setDefaultFont(self._font)
         if self._phrase_breaks:                # los trozos se parten según lo que quepa con esta letra y este ancho
-            tope = self._chars_per_line()
-            if tope != self._phrase_cap:
-                self._phrase_cap = tope
+            clave = (self._font.toString(), round(self._text_width), self._centered)
+            if clave != getattr(self, "_phrase_clave", None):
+                self._phrase_clave = clave
+                self._phrase_cap = self._chars_per_line()
                 self._doc.setPlainText(self._display_text())
         self._format_doc()
         self._doc.setTextWidth(self._text_width)
@@ -785,6 +830,15 @@ class _PrompterLogic:
     def _format_doc(self) -> None:
         """Aplica a todo el documento: alineación izquierda, interlineado 130 %, espacio entre párrafos y color."""
         cursor = QTextCursor(self._doc)
+        # Todo el formato en una sola edición: si no, el documento se vuelve a maquetar con cada párrafo y cada signo
+        # (con «pausas naturales» y un guion largo: ~1 s en cada cambio de ancho o de letra; así, ~50 ms)
+        cursor.beginEditBlock()
+        try:
+            self._format_doc_dentro(cursor)
+        finally:
+            cursor.endEditBlock()
+
+    def _format_doc_dentro(self, cursor: QTextCursor) -> None:
         cursor.select(QTextCursor.SelectionType.Document)
         bloque = QTextBlockFormat()
         bloque.setAlignment(Qt.AlignmentFlag.AlignHCenter if self._centered else Qt.AlignmentFlag.AlignLeft)
@@ -796,6 +850,8 @@ class _PrompterLogic:
         letra.setForeground(QColor(TEXT_COLOR))
         letra.setUnderlineStyle(QTextCharFormat.UnderlineStyle.NoUnderline)
         cursor.mergeCharFormat(letra)
+        if self._phrase_breaks:
+            self._formato_pausas(cursor)
         if self._hard_words:
             dificil = QTextCharFormat()
             dificil.setUnderlineStyle(QTextCharFormat.UnderlineStyle.DotLine)
@@ -806,6 +862,73 @@ class _PrompterLogic:
                     cursor.setPosition(a)
                     cursor.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
                     cursor.mergeCharFormat(dificil)
+
+    def _tipo_de_pausa(self, bloque) -> float:
+        """El hueco (en alturas de línea) tras este párrafo, según lo que haya en el guion donde termina."""
+        fin = bloque.position() + bloque.length() - 1          # el separador del párrafo, en el texto
+        if fin >= len(self._text):
+            return 0.0
+        texto_bloque = bloque.text().rstrip()
+        antes = texto_bloque.rstrip(_CIERRES)[-1:]
+        sigue = bool(texto_bloque.split()) and texto_bloque.split()[-1].lower() in _SIGUE_SIEMPRE
+        if self._text[fin] == "\n" and fin not in getattr(self, "_uniones", ()):
+            vacios, sig = 0, bloque.next()
+            while sig.isValid() and not sig.text().strip():
+                vacios += 1
+                sig = sig.next()
+            if vacios >= 2:
+                return PAUSA_SECCION              # (dos líneas en blanco o más: sección, acabe como acabe)
+            if sigue:
+                return PAUSA_RESPIRO              # «…es más de» ⏎⏎ «regar de noche…»: ninguna frase acaba en «de»
+            if vacios == 1 or antes in _FIN_FRASE:
+                return PAUSA_FRASE
+            return PAUSA_MEDIA if antes in _FIN_MEDIA else PAUSA_COMA
+        if antes in _FIN_FRASE:
+            return PAUSA_FRASE
+        if antes in _FIN_MEDIA:
+            return PAUSA_MEDIA
+        if antes == ",":
+            return PAUSA_COMA
+        return PAUSA_RESPIRO
+
+    def _formato_pausas(self, cursor: QTextCursor) -> None:
+        """Con «líneas por frases»: cada trozo es un párrafo; su hueco depende de la pausa (coma, dos puntos, fin de
+        oración, cambio de sección), las líneas en blanco del guion ya no suman otra línea entera (el hueco va en el
+        párrafo de antes), la línea que sigue una frase sin pausa va un poco sangrada y la puntuación se ve más."""
+        sangria = 0.0 if self._centered else self._sangria_px()
+        sigue = False
+        bloque = self._doc.begin()
+        while bloque.isValid():
+            formato = QTextBlockFormat()
+            if not bloque.text().strip():
+                formato.setLineHeight(1.0, QTextBlockFormat.LineHeightTypes.FixedHeight.value)
+                formato.setTopMargin(0.0)
+                formato.setBottomMargin(0.0)
+                formato.setLeftMargin(0.0)          # (una línea en blanco no corta la continuación: «…mas de» ⏎⏎ «Hacer…»)
+            else:
+                pausa = self._tipo_de_pausa(bloque)
+                formato.setBottomMargin(max(2.0, pausa * self._line_h))
+                formato.setLeftMargin(sangria if sigue else 0.0)
+                sigue = pausa == PAUSA_RESPIRO
+            cursor.setPosition(bloque.position())
+            cursor.setBlockFormat(self._formato_base(formato))
+            bloque = bloque.next()
+        signo = QTextCharFormat()
+        signo.setForeground(QColor(PUNTUACION_COLOR))
+        signo.setFontWeight(QFont.Weight.Bold)
+        texto = self._doc.toPlainText()
+        for i, ch in enumerate(texto):
+            if ch in ",.;:?!…—" and (ch != "." or i + 1 >= len(texto) or not texto[i + 1].isalnum()):
+                cursor.setPosition(i)
+                cursor.setPosition(i + 1, QTextCursor.MoveMode.KeepAnchor)
+                cursor.mergeCharFormat(signo)
+
+    def _formato_base(self, formato: QTextBlockFormat) -> QTextBlockFormat:
+        """Lo común a todos los párrafos (alineación e interlineado) más lo de este."""
+        formato.setAlignment(Qt.AlignmentFlag.AlignHCenter if self._centered else Qt.AlignmentFlag.AlignLeft)
+        if formato.lineHeightType() != QTextBlockFormat.LineHeightTypes.FixedHeight.value:
+            formato.setLineHeight(LINE_SPACING_PCT, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+        return formato
 
     def _relayout_keep_position(self) -> None:
         """Vuelve a maquetar (letra, tamaño, espaciado, margen, ancho) sin perder lo que se está leyendo: la misma

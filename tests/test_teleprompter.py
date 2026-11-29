@@ -1531,8 +1531,9 @@ def test_dos_puntos_antes_de_mayuscula_cortan_si_no_es_titulo():
 
 
 def test_trozo_largo_se_parte_por_su_mejor_punto():
+    # (29/11: se reparte en las MENOS líneas posibles con los mejores cortes; antes salían tres donde cabían dos)
     trozos = _trozos("El segundo lo expandía y el tercero juntaba todo eso con una jugabilidad mucho más afinada.")
-    assert trozos == ["El segundo lo expandía", "y el tercero juntaba todo eso", "con una jugabilidad mucho más afinada."]
+    assert trozos == ["El segundo lo expandía y el tercero juntaba todo eso", "con una jugabilidad mucho más afinada."]
 
 
 def test_ninguna_linea_termina_en_palabra_que_necesita_la_siguiente():
@@ -1689,3 +1690,46 @@ def test_icono_y_ventana_de_arranque(qapp):
     v.play(lambda: abierta.append(True))
     v._saltar()                                                 # un clic o una tecla la saltan y abre ya
     assert abierta == [True]
+
+
+# ---- pausas naturales: cada pausa con su hueco ------------------------------------------------
+def _vista_pausas(qapp, texto, ancho=1400):
+    from cronista.teleprompter import view as V
+    v = PrompterView()
+    v.resize(ancho, 700)
+    v.set_font_size(40)
+    v.set_text(texto)
+    v.set_phrase_breaks(True)
+    huecos = {}
+    b = v._doc.begin()
+    while b.isValid():
+        if b.text().strip():
+            huecos[b.text().strip()] = (b.blockFormat().bottomMargin() / v._line_h, b.blockFormat().leftMargin(),
+                                        b.layout().lineCount())
+        b = b.next()
+    return v, huecos, V
+
+
+def test_cada_pausa_tiene_su_hueco_y_en_orden(qapp):
+    texto = "Aviso: no es para hoy, ni mucho menos.\n\nLo dije claro.\n\n\n\nOtro tema empieza aquí."
+    v, h, V = _vista_pausas(qapp, texto)
+    assert h["Aviso: no es para hoy,"][0] == pytest.approx(V.PAUSA_COMA)
+    assert h["ni mucho menos."][0] == pytest.approx(V.PAUSA_FRASE)
+    assert h["Lo dije claro."][0] == pytest.approx(V.PAUSA_SECCION)          # dos o más líneas en blanco
+    assert V.PAUSA_RESPIRO < V.PAUSA_COMA < V.PAUSA_MEDIA < V.PAUSA_FRASE < V.PAUSA_SECCION
+    assert v._doc.characterCount() == len(texto) + 1                       # misma longitud: banderas y Smart intactos
+
+
+def test_linea_que_acaba_en_de_sigue_aunque_haya_linea_en_blanco(qapp):
+    v, h, V = _vista_pausas(qapp, "Su estrategia es más de\n\nhacer que el otro pierda.")
+    assert h["Su estrategia es más de"][0] == pytest.approx(V.PAUSA_RESPIRO, abs=0.05)
+    assert h["hacer que el otro pierda."][1] > 0                           # sangrada: es la misma frase
+
+
+def test_la_pantalla_nunca_parte_un_trozo_por_su_cuenta(qapp):
+    texto = ("Pero resulta que a menudo conviene repetirlo con calma.\n\nSobre todo cuando llegan las tormentas.\n\n"
+             "Su error es que mezcla hablar alto con tener argumentos.")
+    for ancho in (900, 1300, 1900):
+        v, h, V = _vista_pausas(qapp, texto, ancho)
+        assert all(lineas == 1 for _, _, lineas in h.values()), (ancho, h)
+        assert not any(t.split()[-1] in ("de", "que") for t in h if not t.endswith(".")), h

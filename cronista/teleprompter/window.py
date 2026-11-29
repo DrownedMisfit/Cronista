@@ -443,9 +443,12 @@ class TeleprompterWindow(QMainWindow):
                                         "pruébala.")
         self._btn_centrar = D.boton("Centrar líneas", "align-center", "Centra cada línea a lo ancho de la pantalla (C)",
                                     checkable=True)
-        self._btn_frases = D.boton("Líneas por frases", "scissors", "Corta las líneas al terminar cada frase y en las "
-                                   "comas, para leer en voz alta con pausas naturales. Solo cambia cómo se ve: tu "
-                                   "texto no se modifica (F)", checkable=True)
+        self._btn_frases = D.boton("Pausas naturales", "scissors", "Prepara el guion para leerlo en voz alta (F): "
+                                   "corta las líneas donde una persona respira, deja un respiro corto tras la coma, una "
+                                   "parada tras el punto y más espacio al cambiar de tema; la línea que sigue sin pausa "
+                                   "va un poco sangrada y los signos se ven más. Como el texto sube a velocidad "
+                                   "constante, cada hueco es también tiempo. Solo cambia cómo se ve: tu texto no se "
+                                   "modifica.", checkable=True)
         self._combo_cuenta = diseno.ComboElidido()
         self._combo_cuenta.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         for segundos, nombre in CUENTA_OPCIONES:

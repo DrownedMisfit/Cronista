@@ -23,7 +23,9 @@ Movimiento suave, letras muy legibles y banderas para retomar donde te quedaste.
 - **↺ Toma mala** (R): vuelve al principio de la frase y sigue tras una cuenta atrás corta, sin ventanas.
 - **⚠ Revisar lectura**: con Smart, apunta en silencio las frases donde parece que te comiste algo y te las enseña
   al pausar. Nunca te interrumpe; se puede apagar.
-- **✂ Líneas por frases**: corta el guion donde una persona haría una pausa (análisis gramatical local con spaCy).
+- **✂ Pausas naturales**: prepara tu guion para leerlo en voz alta. Corta las líneas donde una persona respira
+  (análisis gramatical local con spaCy), en líneas cortas y sin dejar nunca al final «de», «que»… ni separar nombres o
+  cifras. Cada pausa tiene su espacio: un respiro tras la coma, una parada tras el punto y más aire al cambiar de tema.
 - **⏱ Cuenta atrás** 3-2-1 y tiempo (llevas / dura / faltan), y **📷 Junto a la cámara**: una franja siempre encima,
   cerca de la webcam.
 - **Letras pensadas para leer**: 19 tipos (Atkinson Hyperlegible, Lexend, Andika, B612…), tamaño y espaciado ajustables.
@@ -38,7 +40,7 @@ Movimiento suave, letras muy legibles y banderas para retomar donde te quedaste.
 | ↑ / ↓ | Más / menos velocidad |
 | + / − | Letra más grande / más pequeña |
 | B | Ir a la siguiente bandera |
-| F | Líneas por frases |
+| F | Pausas naturales |
 | K | Junto a la cámara |
 | L / Mayús+L | Siguiente / anterior tipo de letra |
 | M | Espejo |

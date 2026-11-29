@@ -81,7 +81,15 @@ con `run_cronista.bat`.
   Tahoma, Segoe UI, Arial, Calibri, Sitka, Georgia, Courier New, Consolas y Cascadia Mono. Licencias en
   `fonts/LICENCIAS.md`. No se incluyó OpenDyslexic: en estudios con lectores con dislexia no mejoró la lectura.
   No hay estudios de qué letra ayuda cuando la vista se adelanta a la voz: las añadidas en la 0.9 son para probar.
-- **Líneas por frases** (botón en la tercera fila, o F): primero corta por la puntuación (sin separar enumeraciones,
+- **Pausas naturales** (antes «Líneas por frases»; en Ajustes → Texto, o F). Desde la 0.15 (29/11): cada trozo se
+  mide en píxeles con la letra y el ancho reales (antes se estimaba por caracteres y la pantalla acababa partiendo
+  frases por donde caía: «conviene | repetirlo»), y cada frase se reparte en las MENOS líneas posibles con los
+  mejores cortes (programación dinámica: coste por línea, por corte, por línea huérfana y por línea demasiado larga
+  para un tirón). Cada pausa tiene su hueco vertical (`view.PAUSA_*`): respiro 0 (la línea siguiente va sangrada),
+  coma 0,2, dos puntos 0,55, fin de oración 0,95 y cambio de sección (2+ líneas en blanco) 2,2 alturas de línea; las
+  líneas en blanco del guion ya no suman una línea entera. A velocidad constante, el hueco es también tiempo. Los
+  signos van en azul y negrita. «Arregla» solo: une saltos de línea que parten una frase, y una línea que acaba en
+  «de», «que»… sigue en la siguiente aunque haya una línea en blanco. Primero corta por la puntuación (sin separar enumeraciones,
   títulos ni abreviaturas). Luego un analizador gramatical local (spaCy con `es_core_news_sm`, sin internet) decide
   dónde haría una pausa una persona: separa oraciones aunque quepan en la línea, y lo que no quepa con la letra y el
   ancho actuales lo parte por su mejor punto, sin dejar nunca al final «el», «de», «es»… ni separar nombres. El
@@ -115,7 +123,7 @@ con `run_cronista.bat`.
 | + / − (o Ctrl + rueda) | Letra más grande / más pequeña |
 | M | Espejo |
 | C | Centrar líneas |
-| F | Líneas por frases |
+| F | Pausas naturales |
 | L / Mayús+L | Siguiente / anterior tipo de letra |
 | F11 / Esc | Pantalla completa / salir |
 | Ctrl+O / Ctrl+E | Abrir archivo / editar texto |
